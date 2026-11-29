@@ -53,6 +53,7 @@ a2dp:
 
 - **id** (*Required*): Component ID.
 - **device_name** (*Optional*, default `ESPHome`): Bluetooth device name advertised to source devices.
+- **max_connected_sources** (*Optional*, default `2`): Maximum number of simultaneously connected A2DP sources. Set `1` to build with the standard single-source Bluedroid path. Set `2` for experimental multipoint with one source playing at a time. Changing this setting requires rebuilding the firmware.
 - **auto_start** (*Optional*, default `false`): Start Bluetooth automatically during setup.
 - **auto_reconnect** (*Optional*, default `false`): Reconnect to the last connected source after boot.
 - **discoverable_duration** (*Optional*): Duration for discoverable mode.

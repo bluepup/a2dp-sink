@@ -50,11 +50,13 @@ static constexpr uint32_t BT_DISCONNECT_WARNING_MS = 8000;
 // Bluedroid's HCI filter (filter_incoming_event) and reboot. Wait until SBC
 // is past the sniff→active transition.
 static constexpr uint32_t AVRCP_AFTER_AUDIO_MS = 1000;
+#if A2DP_MAX_CONNECTED_SOURCES == 2
 // Window after a watchdog-reported pause in which a link loss still counts as streaming.
 static constexpr uint32_t RECENT_STALL_WINDOW_MS = 10000;
 
 // Defined in a2dp_second.cpp: true when its silence watchdog reported a pause within window_ms.
 extern "C" bool a2dp_second_recent_stall(uint32_t window_ms);
+#endif
 static constexpr uint32_t COEX_AFTER_AUDIO_MS = 250;
 
 static void format_bda_(const esp_bd_addr_t bda, char *buf, size_t len) {
@@ -289,11 +291,15 @@ void A2DP::loop() {
           break;
         }
         if (this->connected_) {
-          bool was_streaming = this->audio_streaming_;
+          const bool was_streaming = this->audio_streaming_;
+#if A2DP_MAX_CONNECTED_SOURCES == 2
           // The silence watchdog in a2dp_second.cpp reports a paused phone after 5 s. Before it
           // existed, the phone's own AVDT suspend (5-10 s) decided that, so a link loss in that
           // window still counted as "streaming". Keep that behaviour for the reconnect decision.
           const bool recently_paused_by_watchdog = a2dp_second_recent_stall(RECENT_STALL_WINDOW_MS);
+#else
+          constexpr bool recently_paused_by_watchdog = false;
+#endif
           this->connected_ = false;
           this->audio_streaming_ = false;
           this->audio_suspend_requested_.store(false, std::memory_order_relaxed);
@@ -391,6 +397,7 @@ void A2DP::loop() {
         this->audio_cfg_callback_.call(ev.sample_rate, ev.channels, ev.bitrate, ev.bits_per_sample);
         break;
 
+#if A2DP_MAX_CONNECTED_SOURCES == 2
       case A2DPEvent::EXTRA_ACL:
         if (this->connected_ && memcmp(ev.remote_bda, this->last_peer_bda_, sizeof(esp_bd_addr_t)) != 0) {
           char extra[18];
@@ -410,6 +417,7 @@ void A2DP::loop() {
           }
         }
         break;
+#endif
 
       case A2DPEvent::PEER_NAME_UPDATED:
         strncpy(this->peer_name_, ev.peer_name, sizeof(this->peer_name_) - 1);
@@ -475,6 +483,7 @@ void A2DP::dump_config() {
   ESP_LOGCONFIG(TAG, "  Device Name:   %s", this->device_name_);
   ESP_LOGCONFIG(TAG, "  Ring Buffer:   %u bytes (%s)", (unsigned) this->ring_buffer_size_,
                 this->use_psram_ ? "PSRAM" : "internal");
+  ESP_LOGCONFIG(TAG, "  Max connected sources: %d", A2DP_MAX_CONNECTED_SOURCES);
   ESP_LOGCONFIG(TAG, "  Auto Start:    %s", this->auto_start_ ? "yes" : "no");
   ESP_LOGCONFIG(TAG, "  Reconnect:     %s", this->auto_reconnect_ ? "yes" : "no");
   ESP_LOGCONFIG(TAG, "  Preferred PCM: %u-bit", (unsigned) this->preferred_bits_per_sample_);
@@ -992,10 +1001,12 @@ void A2DP::handle_gap_event_(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t 
   } else if (event == ESP_BT_GAP_ACL_CONN_CMPL_STAT_EVT &&
              param->acl_conn_cmpl_stat.stat == ESP_BT_STATUS_SUCCESS) {
     this->active_acl_links_.fetch_add(1, std::memory_order_relaxed);
+#if A2DP_MAX_CONNECTED_SOURCES == 2
     A2DPEventRecord ev{};
     ev.type = A2DPEvent::EXTRA_ACL;
     memcpy(ev.remote_bda, param->acl_conn_cmpl_stat.bda, sizeof(ev.remote_bda));
     xQueueSend(this->event_queue_, &ev, 0);
+#endif
   } else if (event == ESP_BT_GAP_ACL_DISCONN_CMPL_STAT_EVT) {
     // Both ACL events run in the GAP callback task. Only this task updates the count.
     if (this->active_acl_links_.load(std::memory_order_relaxed) != 0)

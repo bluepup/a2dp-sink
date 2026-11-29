@@ -36,6 +36,7 @@ AUTO_LOAD = ["ring_buffer"]
 
 CONF_A2DP_ID = "a2dp_id"
 CONF_DEVICE_NAME = "device_name"
+CONF_MAX_CONNECTED_SOURCES = "max_connected_sources"
 CONF_AUTO_START = "auto_start"
 CONF_AUTO_RECONNECT = "auto_reconnect"
 CONF_RING_BUFFER_SIZE = "ring_buffer_size"
@@ -179,6 +180,9 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(A2DP),
             cv.Optional(CONF_DEVICE_NAME, default="ESPHome"): cv.string,
+            cv.Optional(CONF_MAX_CONNECTED_SOURCES, default=2): cv.All(
+                cv.string, cv.one_of(1, 2, int=True)
+            ),
             cv.Optional(CONF_AUTO_START, default=False): cv.boolean,
             cv.Optional(CONF_AUTO_RECONNECT, default=False): cv.boolean,
             cv.Optional(CONF_RING_BUFFER_SIZE, default=131072): cv.int_range(
@@ -366,18 +370,21 @@ async def to_code(config: ConfigType) -> None:
         add_idf_sdkconfig_option("CONFIG_BT_SSP_ENABLED", False)
         add_idf_sdkconfig_option("CONFIG_BT_LEGACY_PIN_PAIRING_ENABLED", True)
 
-    # dual-a2dp experiment: one extra AVDT stream endpoint, and wrappers that
-    # keep a second incoming link off the single Bluedroid state machine.
-    cg.add_build_flag("-DCONFIG_BT_A2DP_SEP_NUM_MAX=2")
-    cg.add_build_flag("-Wl,--wrap=BTA_AvEnable")
-    cg.add_build_flag("-Wl,--wrap=BTA_AvRegister")
-    # libbt is linked after libsrc, so the wrapped references appear too late
-    # to pull this object out of the archive on their own.
-    cg.add_build_flag("-Wl,--undefined=__wrap_BTA_AvEnable")
-    cg.add_build_flag("-Wl,--undefined=__wrap_BTA_AvRegister")
-    cg.add_build_flag("-Wl,--wrap=bta_av_ssm_execute")
-    cg.add_build_flag("-Wl,--undefined=__wrap_bta_av_ssm_execute")
-    cg.add_build_flag("-Wl,--wrap=BTM_SetPowerMode")
-    cg.add_build_flag("-Wl,--undefined=__wrap_BTM_SetPowerMode")
+    max_sources = config[CONF_MAX_CONNECTED_SOURCES]
+    cg.add_define("A2DP_MAX_CONNECTED_SOURCES", max_sources)
+    if max_sources == 2:
+        # dual-a2dp experiment: one extra AVDT stream endpoint, and wrappers that
+        # keep a second incoming link off the single Bluedroid state machine.
+        cg.add_build_flag("-DCONFIG_BT_A2DP_SEP_NUM_MAX=2")
+        cg.add_build_flag("-Wl,--wrap=BTA_AvEnable")
+        cg.add_build_flag("-Wl,--wrap=BTA_AvRegister")
+        # libbt is linked after libsrc, so the wrapped references appear too late
+        # to pull this object out of the archive on their own.
+        cg.add_build_flag("-Wl,--undefined=__wrap_BTA_AvEnable")
+        cg.add_build_flag("-Wl,--undefined=__wrap_BTA_AvRegister")
+        cg.add_build_flag("-Wl,--wrap=bta_av_ssm_execute")
+        cg.add_build_flag("-Wl,--undefined=__wrap_bta_av_ssm_execute")
+        cg.add_build_flag("-Wl,--wrap=BTM_SetPowerMode")
+        cg.add_build_flag("-Wl,--undefined=__wrap_BTM_SetPowerMode")
 
     cg.add_define("USE_A2DP")

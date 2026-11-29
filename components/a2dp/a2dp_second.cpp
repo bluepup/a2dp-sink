@@ -1,6 +1,6 @@
 #include "esphome/core/defines.h"
 
-#if defined(USE_ESP32) && defined(USE_A2DP)
+#if defined(USE_ESP32) && defined(USE_A2DP) && A2DP_MAX_CONNECTED_SOURCES == 2
 
 // Experiment: accept a second A2DP peer without editing btc_av.c.
 //
